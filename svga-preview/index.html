@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SVGA 画廊播放器</title>
+    <title>SVGA / MP4 画廊播放器</title>
     <style>
         * {
             margin: 0;
@@ -171,11 +171,87 @@
             overflow: hidden;
         }
 
-        .gallery-item canvas {
+        .gallery-item canvas,
+        .gallery-item video {
             display: block;
             width: 100%;
             height: 100%;
             object-fit: contain;
+        }
+
+        .gallery-item video {
+            background: #000;
+        }
+
+        /* 卡片左上角类型角标 */
+        .media-tag {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            color: #fff;
+            background: rgba(30, 41, 59, 0.72);
+            padding: 3px 9px;
+            border-radius: 20px;
+            pointer-events: none;
+        }
+
+        .media-tag.svga {
+            background: rgba(79, 140, 247, 0.85);
+        }
+
+        /* 加载失败：黄色告警标识 */
+        .error-tag {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            display: none;
+            font-size: 11px;
+            font-weight: 600;
+            color: #92400e;
+            background: #fde68a;
+            padding: 3px 9px;
+            border-radius: 20px;
+            box-shadow: 0 2px 8px rgba(180, 120, 0, 0.2);
+            pointer-events: none;
+        }
+
+        .gallery-item.load-error {
+            box-shadow: 0 0 0 2px #f0b429, 0 6px 24px rgba(240, 180, 41, 0.25);
+        }
+
+        .gallery-item.load-error:hover {
+            transform: translateY(-6px);
+            box-shadow: 0 0 0 2px #f0b429, 0 12px 40px rgba(240, 180, 41, 0.35);
+        }
+
+        .gallery-item.load-error .canvas-wrapper {
+            background: #fffbeb;
+        }
+
+        /* 视频加载失败时隐藏黑屏的视频区域，露出黄色告警底 */
+        .gallery-item.load-error video {
+            display: none;
+        }
+
+        .gallery-item.load-error .item-info {
+            background: #fffdf5;
+            border-top-color: #fde68a;
+        }
+
+        .gallery-item.load-error .filename {
+            color: #b45309;
+        }
+
+        .gallery-item.load-error .file-size {
+            color: #d97706;
+            font-weight: 500;
+        }
+
+        .gallery-item.load-error .error-tag {
+            display: inline-block;
         }
 
         .gallery-item .item-info {
@@ -198,9 +274,15 @@
             color: #999;
         }
 
-        .gallery-item .item-info .copy-badge {
+        .gallery-item .item-info .badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 8px;
+        }
+
+        .gallery-item .item-info .badge {
             display: inline-block;
-            margin-top: 6px;
             font-size: 11px;
             color: #4f8cf7;
             background: #f0f5ff;
@@ -210,7 +292,7 @@
             transition: background 0.2s;
         }
 
-        .gallery-item .item-info .copy-badge:hover {
+        .gallery-item .item-info .badge:hover {
             background: #dce6fe;
         }
 
@@ -280,7 +362,8 @@
             color: #333;
         }
 
-        .modal-content canvas {
+        .modal-content canvas,
+        .modal-content video {
             display: block;
             width: 100%;
             max-width: 600px;
@@ -288,6 +371,25 @@
             aspect-ratio: 1 / 1;
             background: #f8fafc;
             border-radius: 12px;
+        }
+
+        .modal-content video {
+            background: #000;
+            aspect-ratio: auto;
+            max-height: 70vh;
+            object-fit: contain;
+        }
+
+        #modalCanvas.hide {
+            display: none;
+        }
+
+        #modalVideo {
+            display: none;
+        }
+
+        #modalVideo.show {
+            display: block;
         }
 
         .modal-content .modal-link {
@@ -381,20 +483,20 @@
     <!-- 头部 -->
     <div class="header">
         <h1>
-            🎨 SVGA 画廊
-            <small>· 提取并预览动画</small>
+            🎨 SVGA / MP4 画廊
+            <small>· 提取并预览动画与视频</small>
         </h1>
-        <p>在下方粘贴包含 <code>.svga</code> 链接的文本，点击「提取并播放」即可自动识别并生成画廊。</p>
+        <p>在下方粘贴包含 <code>.svga</code> 或 <code>.mp4</code> 链接的文本，点击「提取并播放」即可自动识别并生成画廊；SVGA 自动循环播放，MP4 手动点击播放。</p>
         <div class="input-area">
-            <textarea id="textInput" placeholder="例如：https://example.com/xxx.svga 或 图片1: https://xxx.svga ..."></textarea>
+            <textarea id="textInput" placeholder="例如：https://example.com/xxx.svga 或 https://example.com/xxx.mp4（可混合粘贴多行文本）"></textarea>
             <div class="btn-group">
                 <button class="btn" id="extractBtn">🚀 提取并播放</button>
                 <button class="btn btn-outline" id="clearBtn">清空</button>
             </div>
         </div>
         <div class="stats">
-            <span>共识别到 <strong id="countDisplay">0</strong> 个 SVGA 文件</span>
-            <span>点击卡片可放大查看并复制链接</span>
+            <span>共识别到 <strong id="countDisplay">0</strong> 个文件（SVGA <strong id="svgaCountDisplay">0</strong> / MP4 <strong id="mp4CountDisplay">0</strong>）</span>
+            <span>点击卡片可放大查看并复制链接，MP4 需手动点击播放</span>
         </div>
     </div>
 
@@ -402,7 +504,7 @@
     <div class="gallery" id="gallery">
         <div class="empty-state">
             <span class="icon">🖼️</span>
-            暂无内容，请在上方输入文本提取 SVGA 链接
+            暂无内容，请在上方输入文本提取 SVGA / MP4 链接
         </div>
     </div>
 </div>
@@ -412,6 +514,7 @@
     <div class="modal-content">
         <button class="close-btn" id="modalClose">✕</button>
         <canvas id="modalCanvas"></canvas>
+        <video id="modalVideo" controls playsinline preload="metadata"></video>
         <div class="modal-link">
             <input type="text" id="modalLinkInput" readonly>
             <button class="copy-btn" id="modalCopyBtn">复制链接</button>
@@ -433,10 +536,13 @@
         const clearBtn = document.getElementById('clearBtn');
         const gallery = document.getElementById('gallery');
         const countDisplay = document.getElementById('countDisplay');
+        const svgaCountDisplay = document.getElementById('svgaCountDisplay');
+        const mp4CountDisplay = document.getElementById('mp4CountDisplay');
 
         // 模态框
         const modal = document.getElementById('modal');
         const modalCanvas = document.getElementById('modalCanvas');
+        const modalVideo = document.getElementById('modalVideo');
         const modalLinkInput = document.getElementById('modalLinkInput');
         const modalCopyBtn = document.getElementById('modalCopyBtn');
         const modalClose = document.getElementById('modalClose');
@@ -456,23 +562,34 @@
             }, 2200);
         }
 
-        // 从文本中提取所有 .svga 链接 (忽略大小写)
-        function extractSvgaUrls(text) {
-            // 匹配 http:// 或 https:// 开头，以 .svga 结尾的链接（不区分大小写）
-            const regex = /https?:\/\/[^\s<>"']+?\.svga/gi;
+        // 从文本中提取所有 .svga / .mp4 链接 (忽略大小写)
+        function extractMediaUrls(text) {
+            // 匹配 http(s):// 开头、以 .svga 或 .mp4 结尾的链接（允许携带查询参数）
+            const regex = /https?:\/\/[^\s<>"']+?\.(svga|mp4)(\?[^\s<>"']*)?/gi;
             const matches = text.match(regex);
-            return matches ? [...new Set(matches)] : []; // 去重
+            if (!matches) return [];
+            // 去掉链接末尾可能粘上的标点
+            const urls = matches.map(u => u.replace(/[.,;:!?)\}\]]+$/, ''));
+            return [...new Set(urls)]; // 去重
+        }
+
+        // 根据后缀判断媒体类型：'svga' | 'mp4'
+        function getMediaType(url) {
+            const path = url.split(/[?#]/)[0];
+            return /\.mp4$/i.test(path) ? 'mp4' : 'svga';
         }
 
         // 获取文件名
         function getFileName(url) {
             try {
-                const parts = url.split('/');
+                const clean = url.split(/[?#]/)[0];
+                const parts = clean.split('/');
                 let name = parts[parts.length - 1];
+                if (!name) name = 'unknown';
                 if (name.length > 40) name = name.substring(0, 36) + '…';
                 return name;
             } catch {
-                return 'unknown.svga';
+                return 'unknown';
             }
         }
 
@@ -522,92 +639,159 @@
                         // 如果加载失败，在 canvas 上显示错误信息
                         const ctx = canvasElement.getContext('2d');
                         ctx.clearRect(0, 0, canvasElement.width, canvasElement.height);
-                        ctx.fillStyle = '#f0f0f0';
+                        ctx.fillStyle = '#fffbeb';
                         ctx.fillRect(0, 0, canvasElement.width, canvasElement.height);
-                        ctx.fillStyle = '#999';
-                        ctx.font = '14px sans-serif';
+                        ctx.fillStyle = '#c07a00';
+                        ctx.font = 'bold 18px sans-serif';
                         ctx.textAlign = 'center';
                         ctx.textBaseline = 'middle';
-                        ctx.fillText('加载失败', canvasElement.width/2, canvasElement.height/2);
+                        ctx.fillText('⚠ 加载失败', canvasElement.width/2, canvasElement.height/2 - 14);
+                        ctx.fillStyle = '#a16207';
+                        ctx.font = '13px sans-serif';
+                        ctx.fillText('请检查链接或跨域(CORS)设置', canvasElement.width/2, canvasElement.height/2 + 16);
                         reject(err);
                     });
             });
         }
 
+        // ---------- 卡片渲染 ----------
+
+        // 转义 HTML 属性值，避免 url 中的特殊字符破坏结构
+        function escapeAttr(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
+        // 秒 → m:ss
+        function formatDuration(sec) {
+            if (!isFinite(sec) || isNaN(sec)) return '未知时长';
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            return `${m}:${String(s).padStart(2, '0')}`;
+        }
+
+        // 暂停范围内所有正在播放的视频（可排除指定元素）
+        function pauseAllVideos(root, except) {
+            root.querySelectorAll('video').forEach(v => {
+                if (v !== except && !v.paused) v.pause();
+            });
+        }
+
+        function buildCardHtml(url) {
+            const type = getMediaType(url);
+            const safeUrl = escapeAttr(url);
+            const name = escapeAttr(getFileName(url));
+            const media = type === 'mp4'
+                ? `<video class="media-video" controls playsinline preload="metadata" src="${safeUrl}"></video>
+                   <span class="media-tag">MP4</span>`
+                : `<canvas class="svga-canvas" width="400" height="400"></canvas>
+                   <span class="media-tag svga">SVGA</span>`;
+
+            return `
+                <div class="gallery-item" data-url="${safeUrl}" data-type="${type}">
+                    <div class="canvas-wrapper">${media}
+                        <span class="error-tag">⚠ 加载失败</span>
+                    </div>
+                    <div class="item-info">
+                        <div class="filename" title="${safeUrl}">${name}</div>
+                        <div class="file-size">${type === 'mp4' ? '点击播放' : '加载中...'}</div>
+                        <div class="badges">
+                            <span class="badge zoom-badge">⛶ 放大</span>
+                            <span class="badge copy-badge">📋 复制链接</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // 标记卡片加载失败（黄色告警样式）
+        function markCardError(card, message) {
+            card.classList.add('load-error');
+            const sizeEl = card.querySelector('.file-size');
+            if (sizeEl) sizeEl.textContent = message || '加载失败';
+        }
+
+        // 挂载 SVGA 卡片（自动循环播放）
+        function mountSvgaCard(card, url) {
+            const canvas = card.querySelector('.svga-canvas');
+            return playSvgaOnCanvas(canvas, url)
+                .then(() => getFileSize(url).then(size => {
+                    const sizeEl = card.querySelector('.file-size');
+                    if (sizeEl) sizeEl.textContent = size;
+                }))
+                .catch(err => {
+                    console.warn(`播放 ${url} 失败:`, err);
+                    markCardError(card, '加载失败（CORS 或链接无效）');
+                });
+        }
+
+        // 挂载 MP4 卡片（原生控件，手动播放）
+        function mountVideoCard(card, url) {
+            const video = card.querySelector('video');
+            const sizeEl = card.querySelector('.file-size');
+
+            video.addEventListener('loadedmetadata', () => {
+                if (sizeEl) {
+                    sizeEl.textContent = `${formatDuration(video.duration)} · ${video.videoWidth}×${video.videoHeight}`;
+                }
+            });
+
+            video.addEventListener('error', () => {
+                markCardError(card, '加载失败（链接无效或编码不支持）');
+            });
+
+            // 一个视频开始播放时，暂停其他视频（含模态框）
+            video.addEventListener('play', () => {
+                pauseAllVideos(document, video);
+            });
+        }
+
         // ---------- 渲染画廊 ----------
         async function renderGallery(urls) {
-            // 清理旧的播放器
+            // 清理旧的播放器与视频
             playerInstances.forEach(p => p.destroy && p.destroy());
             playerInstances = [];
+            pauseAllVideos(document);
 
             // 更新计数
+            const mp4Total = urls.filter(u => getMediaType(u) === 'mp4').length;
             countDisplay.textContent = urls.length;
+            svgaCountDisplay.textContent = urls.length - mp4Total;
+            mp4CountDisplay.textContent = mp4Total;
 
             if (urls.length === 0) {
                 gallery.innerHTML = `
                     <div class="empty-state">
                         <span class="icon">🔍</span>
-                        未找到任何 <strong>.svga</strong> 链接，请检查输入内容
+                        未找到任何 <strong>.svga</strong> 或 <strong>.mp4</strong> 链接，请检查输入内容
                     </div>
                 `;
                 return;
             }
 
-            // 构建卡片 HTML
-            let html = '';
-            const urlItems = urls.map(url => ({
-                url,
-                name: getFileName(url),
-                // size: await getFileSize(url) // 可选的异步获取大小，会延迟渲染，暂时注释
-            }));
+            gallery.innerHTML = urls.map(buildCardHtml).join('');
 
-            // 先创建所有卡片的结构
-            for (const item of urlItems) {
-                html += `
-                    <div class="gallery-item" data-url="${item.url}">
-                        <div class="canvas-wrapper">
-                            <canvas class="svga-canvas" width="400" height="400"></canvas>
-                        </div>
-                        <div class="item-info">
-                            <div class="filename" title="${item.url}">${item.name}</div>
-                            <div class="file-size">${item.size || '加载中...'}</div>
-                            <span class="copy-badge" data-url="${item.url}">📋 复制链接</span>
-                        </div>
-                    </div>
-                `;
-            }
-
-            gallery.innerHTML = html;
-
-            // 逐个播放
             const cards = gallery.querySelectorAll('.gallery-item');
             const loadPromises = [];
 
-            cards.forEach((card, index) => {
+            cards.forEach(card => {
                 const url = card.dataset.url;
-                const canvas = card.querySelector('.svga-canvas');
+                const type = card.dataset.type;
 
-                // 异步加载并播放
-                const loadPromise = playSvgaOnCanvas(canvas, url)
-                    .then(() => {
-                        // 加载成功后更新文件大小信息（可选）
-                        return getFileSize(url).then(size => {
-                            const sizeEl = card.querySelector('.file-size');
-                            if (sizeEl) sizeEl.textContent = size;
-                        });
-                    })
-                    .catch(err => {
-                        console.warn(`播放 ${url} 失败:`, err);
-                        // 错误已经在 canvas 上显示了
-                    });
+                if (type === 'mp4') {
+                    mountVideoCard(card, url);
+                } else {
+                    loadPromises.push(mountSvgaCard(card, url));
+                }
 
-                loadPromises.push(loadPromise);
-
-                // 点击卡片打开模态框（放大）
+                // 点击卡片打开模态框（视频区域内的点击交给原生控件处理）
                 card.addEventListener('click', (e) => {
-                    // 如果点击的是复制按钮，不触发模态框
-                    if (e.target.classList.contains('copy-badge')) return;
-                    openModal(url);
+                    if (e.target.closest('.copy-badge')) return;
+                    if (e.target.closest('video')) return;
+                    openModal(url, type);
                 });
 
                 // 复制按钮单独处理
@@ -615,8 +799,7 @@
                 if (copyBadge) {
                     copyBadge.addEventListener('click', (e) => {
                         e.stopPropagation();
-                        const u = copyBadge.dataset.url;
-                        copyToClipboard(u);
+                        copyToClipboard(url);
                     });
                 }
             });
@@ -628,7 +811,15 @@
         // ---------- 模态框 ----------
         let modalPlayer = null;
 
-        async function openModal(url) {
+        // 重置模态框内的视频（停止播放并释放资源）
+        function resetModalVideo() {
+            modalVideo.pause();
+            modalVideo.removeAttribute('src');
+            modalVideo.load();
+            modalVideo.classList.remove('show');
+        }
+
+        async function openModal(url, type) {
             modal.classList.add('active');
             modalLinkInput.value = url;
 
@@ -637,8 +828,21 @@
                 modalPlayer.destroy && modalPlayer.destroy();
                 modalPlayer = null;
             }
+            resetModalVideo();
+            // 打开模态框时暂停画廊中正在播的视频
+            pauseAllVideos(document);
 
-            // 在新的 canvas 上播放
+            if (type === 'mp4') {
+                // 视频：使用原生控件，手动点击播放
+                modalCanvas.classList.add('hide');
+                modalVideo.classList.add('show');
+                modalVideo.src = url;
+                modalVideo.load();
+                return;
+            }
+
+            // SVGA：在 canvas 上播放
+            modalCanvas.classList.remove('hide');
             try {
                 modalPlayer = await playSvgaOnCanvas(modalCanvas, url);
             } catch (err) {
@@ -652,6 +856,7 @@
                 modalPlayer.destroy && modalPlayer.destroy();
                 modalPlayer = null;
             }
+            resetModalVideo();
         }
 
         // ---------- 复制功能 ----------
@@ -685,7 +890,7 @@
         // 提取按钮
         extractBtn.addEventListener('click', () => {
             const text = textInput.value;
-            const urls = extractSvgaUrls(text);
+            const urls = extractMediaUrls(text);
             renderGallery(urls);
         });
 
@@ -714,7 +919,7 @@
         // 页面加载时自动提取示例
         window.addEventListener('load', () => {
             const text = textInput.value;
-            const urls = extractSvgaUrls(text);
+            const urls = extractMediaUrls(text);
             renderGallery(urls);
         });
     })();
