@@ -254,6 +254,76 @@
             display: inline-block;
         }
 
+        /* 失败卡片上的本地化动作按钮 */
+        .gallery-item .item-info .badge.badge-warn {
+            color: #92400e;
+            background: #fef3c7;
+        }
+
+        .gallery-item .item-info .badge.badge-warn:hover {
+            background: #fde68a;
+        }
+
+        .gallery-item .item-info .badge.badge-local {
+            color: #047857;
+            background: #d1fae5;
+            cursor: default;
+        }
+
+        .gallery-item .item-info .badge.badge-local:hover {
+            background: #d1fae5;
+        }
+
+        /* 本地文件类型角标 */
+        .media-tag.local {
+            background: rgba(4, 120, 87, 0.85);
+        }
+
+        /* 卡片拖拽悬停 */
+        .gallery-item.drag-over {
+            box-shadow: 0 0 0 3px #4f8cf7, 0 12px 40px rgba(79, 140, 247, 0.3);
+        }
+
+        .gallery-item.drag-over .canvas-wrapper::after {
+            content: '松开以载入本地文件';
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(79, 140, 247, 0.14);
+            color: #2c6fd1;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        /* 页面级拖拽覆盖层 */
+        .drop-overlay {
+            position: fixed;
+            inset: 0;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(79, 140, 247, 0.12);
+            border: 3px dashed #4f8cf7;
+            color: #2c6fd1;
+            font-size: 18px;
+            font-weight: 600;
+            z-index: 1500;
+            pointer-events: none;
+        }
+
+        .drop-overlay.active {
+            display: flex;
+        }
+
+        .empty-state .empty-tip {
+            display: block;
+            margin-top: 10px;
+            font-size: 13px;
+            color: #b7c0cc;
+        }
+
         .gallery-item .item-info {
             padding: 14px 16px;
             border-top: 1px solid #f1f3f5;
@@ -486,17 +556,19 @@
             🎨 SVGA / MP4 画廊
             <small>· 提取并预览动画与视频</small>
         </h1>
-        <p>在下方粘贴包含 <code>.svga</code> 或 <code>.mp4</code> 链接的文本，点击「提取并播放」即可自动识别并生成画廊；SVGA 自动循环播放，MP4 手动点击播放。</p>
+        <p>在下方粘贴包含 <code>.svga</code> 或 <code>.mp4</code> 链接的文本，点击「提取并播放」即可自动识别并生成画廊；SVGA 自动循环播放，MP4 手动点击播放。<br>跨域（CORS）受限的链接可点卡片上的「⬇ 下载到本地」，再把文件拖回页面预览。</p>
         <div class="input-area">
             <textarea id="textInput" placeholder="例如：https://example.com/xxx.svga 或 https://example.com/xxx.mp4（可混合粘贴多行文本）"></textarea>
             <div class="btn-group">
                 <button class="btn" id="extractBtn">🚀 提取并播放</button>
+                <button class="btn btn-outline" id="localBtn">📂 本地文件</button>
                 <button class="btn btn-outline" id="clearBtn">清空</button>
             </div>
         </div>
         <div class="stats">
             <span>共识别到 <strong id="countDisplay">0</strong> 个文件（SVGA <strong id="svgaCountDisplay">0</strong> / MP4 <strong id="mp4CountDisplay">0</strong>）</span>
             <span>点击卡片可放大查看并复制链接，MP4 需手动点击播放</span>
+            <span>支持把本地 .svga / .mp4 文件拖到页面或卡片上预览</span>
         </div>
     </div>
 
@@ -505,6 +577,7 @@
         <div class="empty-state">
             <span class="icon">🖼️</span>
             暂无内容，请在上方输入文本提取 SVGA / MP4 链接
+            <span class="empty-tip">也可以把本地的 .svga / .mp4 文件直接拖到这里预览</span>
         </div>
     </div>
 </div>
@@ -522,6 +595,9 @@
     </div>
 </div>
 
+<!-- 拖拽上传覆盖层 -->
+<div class="drop-overlay" id="dropOverlay"><span>松开以载入本地 SVGA / MP4 文件</span></div>
+
 <!-- Toast 提示 -->
 <div class="toast" id="toast"></div>
 
@@ -538,6 +614,8 @@
         const countDisplay = document.getElementById('countDisplay');
         const svgaCountDisplay = document.getElementById('svgaCountDisplay');
         const mp4CountDisplay = document.getElementById('mp4CountDisplay');
+        const localBtn = document.getElementById('localBtn');
+        const dropOverlay = document.getElementById('dropOverlay');
 
         // 模态框
         const modal = document.getElementById('modal');
@@ -579,18 +657,26 @@
             return /\.mp4$/i.test(path) ? 'mp4' : 'svga';
         }
 
-        // 获取文件名
-        function getFileName(url) {
+        // 获取文件名（不截断，用于与本地文件比对）
+        function getRawFileName(url) {
             try {
                 const clean = url.split(/[?#]/)[0];
                 const parts = clean.split('/');
                 let name = parts[parts.length - 1];
-                if (!name) name = 'unknown';
-                if (name.length > 40) name = name.substring(0, 36) + '…';
-                return name;
+                try {
+                    name = decodeURIComponent(name);
+                } catch { /* 非法编码，保持原样 */ }
+                return name || '';
             } catch {
-                return 'unknown';
+                return '';
             }
+        }
+
+        // 获取用于展示的文件名（过长截断）
+        function getFileName(url) {
+            let name = getRawFileName(url) || 'unknown';
+            if (name.length > 40) name = name.substring(0, 36) + '…';
+            return name;
         }
 
         // 格式化文件大小（通过 head 请求获取，仅示意）
@@ -609,7 +695,23 @@
         }
 
         // ---------- 播放 SVGA 的核心函数 ----------
-        async function playSvgaOnCanvas(canvasElement, url) {
+
+        // 读取 SVGA 二进制：本地 File/Blob 直接读，远端链接才走 Downloader
+        function loadSvgaData(source, Downloader) {
+            if (source instanceof ArrayBuffer) return Promise.resolve(source);
+            // 本地 File/Blob：直接用 arrayBuffer()，不经过 XHR
+            if (source && typeof source.arrayBuffer === 'function') return source.arrayBuffer();
+
+            const viaDownloader = new Downloader().get(source);
+            // blob: 链接在 file:// 页面下 XHR 可能拿不到 status=200，回退到 fetch
+            if (typeof source === 'string' && source.startsWith('blob:')) {
+                return viaDownloader.catch(() => fetch(source).then(r => r.arrayBuffer()));
+            }
+            return viaDownloader;
+        }
+
+        // source 可以是链接字符串，也可以是本地 File/Blob/ArrayBuffer
+        async function playSvgaOnCanvas(canvasElement, source) {
             return new Promise((resolve, reject) => {
                 const SVGA = window.SVGA || window.svga;
                 if (!SVGA) {
@@ -618,12 +720,10 @@
                 }
 
                 const { Downloader, Parser, Player } = SVGA;
-
-                const downloader = new Downloader();
                 const parser = new Parser();
                 const player = new Player(canvasElement);
 
-                downloader.get(url)
+                loadSvgaData(source, Downloader)
                     .then(fileData => parser.do(fileData))
                     .then(svgaData => {
                         player.set({ loop: 0 }); // 无限循环
@@ -636,6 +736,7 @@
                         resolve(player);
                     })
                     .catch(err => {
+                        console.warn('SVGA 播放失败:', err);
                         // 如果加载失败，在 canvas 上显示错误信息
                         const ctx = canvasElement.getContext('2d');
                         ctx.clearRect(0, 0, canvasElement.width, canvasElement.height);
@@ -648,7 +749,7 @@
                         ctx.fillText('⚠ 加载失败', canvasElement.width/2, canvasElement.height/2 - 14);
                         ctx.fillStyle = '#a16207';
                         ctx.font = '13px sans-serif';
-                        ctx.fillText('请检查链接或跨域(CORS)设置', canvasElement.width/2, canvasElement.height/2 + 16);
+                        ctx.fillText('请检查链接 / 跨域(CORS) / 文件完整性', canvasElement.width/2, canvasElement.height/2 + 16);
                         reject(err);
                     });
             });
@@ -680,51 +781,107 @@
             });
         }
 
-        function buildCardHtml(url) {
-            const type = getMediaType(url);
-            const safeUrl = escapeAttr(url);
-            const name = escapeAttr(getFileName(url));
+        // ---------- 本地文件支持 ----------
+        let currentItems = [];          // 当前画廊条目
+        const blobUrls = new Set();     // 已创建的本地文件 URL，便于释放
+        const localFileMap = new Map(); // blob URL → File，用于直接读取内容（不走 XHR）
+
+        function formatBytes(bytes) {
+            if (!bytes && bytes !== 0) return '未知大小';
+            if (bytes < 1024) return `${bytes} B`;
+            if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+            return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+        }
+
+        // url 列表 → 画廊条目
+        function urlsToItems(urls) {
+            return urls.map(url => ({
+                url,
+                type: getMediaType(url),
+                name: getFileName(url),
+                rawName: getRawFileName(url),
+                local: false
+            }));
+        }
+
+        // 释放不再使用的 blob URL
+        function revokeUnusedBlobUrls(items) {
+            const keep = new Set(items.filter(i => i.local).map(i => i.url));
+            blobUrls.forEach(u => {
+                if (!keep.has(u)) {
+                    URL.revokeObjectURL(u);
+                    blobUrls.delete(u);
+                    localFileMap.delete(u);
+                }
+            });
+        }
+
+        function buildCardHtml(item) {
+            const type = item.type;
+            const safeUrl = escapeAttr(item.url);
+            const name = escapeAttr(item.name);
+            const tagText = item.local ? `本地 ${type.toUpperCase()}` : type.toUpperCase();
+            const tagClass = item.local ? 'local' : (type === 'svga' ? 'svga' : '');
             const media = type === 'mp4'
-                ? `<video class="media-video" controls playsinline preload="metadata" src="${safeUrl}"></video>
-                   <span class="media-tag">MP4</span>`
-                : `<canvas class="svga-canvas" width="400" height="400"></canvas>
-                   <span class="media-tag svga">SVGA</span>`;
+                ? `<video class="media-video" controls playsinline preload="metadata" src="${safeUrl}"></video>`
+                : `<canvas class="svga-canvas" width="400" height="400"></canvas>`;
+            const actionBadge = item.local
+                ? `<span class="badge badge-local">💾 本地文件</span>`
+                : `<span class="badge copy-badge" data-act="copy">📋 复制链接</span>`;
+            const baseSize = item.sizeText ? ` data-base-size="${escapeAttr(item.sizeText)}"` : '';
 
             return `
-                <div class="gallery-item" data-url="${safeUrl}" data-type="${type}">
+                <div class="gallery-item" data-url="${safeUrl}" data-type="${type}" data-local="${item.local ? '1' : '0'}">
                     <div class="canvas-wrapper">${media}
+                        <span class="media-tag ${tagClass}">${tagText}</span>
                         <span class="error-tag">⚠ 加载失败</span>
                     </div>
                     <div class="item-info">
-                        <div class="filename" title="${safeUrl}">${name}</div>
-                        <div class="file-size">${type === 'mp4' ? '点击播放' : '加载中...'}</div>
+                        <div class="filename" title="${escapeAttr(item.rawName || item.url)}">${name}</div>
+                        <div class="file-size"${baseSize}>${item.sizeText || (type === 'mp4' ? '点击播放' : '加载中...')}</div>
                         <div class="badges">
-                            <span class="badge zoom-badge">⛶ 放大</span>
-                            <span class="badge copy-badge">📋 复制链接</span>
+                            <span class="badge zoom-badge" data-act="zoom">⛶ 放大</span>
+                            ${actionBadge}
                         </div>
                     </div>
                 </div>
             `;
         }
 
-        // 标记卡片加载失败（黄色告警样式）
+        // 标记卡片加载失败（黄色告警 + 下载/本地预览预案）
         function markCardError(card, message) {
             card.classList.add('load-error');
             const sizeEl = card.querySelector('.file-size');
             if (sizeEl) sizeEl.textContent = message || '加载失败';
+
+            const badges = card.querySelector('.badges');
+            if (!badges || badges.querySelector('[data-act="download"]')) return;
+
+            badges.insertAdjacentHTML('beforeend', `
+                <span class="badge badge-warn" data-act="download">⬇ 下载到本地</span>
+                <span class="badge badge-warn" data-act="local">📂 本地预览</span>
+            `);
         }
 
         // 挂载 SVGA 卡片（自动循环播放）
         function mountSvgaCard(card, url) {
             const canvas = card.querySelector('.svga-canvas');
-            return playSvgaOnCanvas(canvas, url)
-                .then(() => getFileSize(url).then(size => {
-                    const sizeEl = card.querySelector('.file-size');
-                    if (sizeEl) sizeEl.textContent = size;
-                }))
+            const isLocal = card.dataset.local === '1';
+            // 本地文件直接读 File，避免 blob: URL 经 XHR 读取失败
+            const source = localFileMap.get(url) || url;
+            return playSvgaOnCanvas(canvas, source)
+                .then(() => {
+                    if (isLocal) return;
+                    return getFileSize(url).then(size => {
+                        const sizeEl = card.querySelector('.file-size');
+                        if (sizeEl) sizeEl.textContent = size;
+                    });
+                })
                 .catch(err => {
-                    console.warn(`播放 ${url} 失败:`, err);
-                    markCardError(card, '加载失败（CORS 或链接无效）');
+                    console.warn(`SVGA ${isLocal ? '本地文件' : url} 播放失败:`, err);
+                    markCardError(card, isLocal
+                        ? `本地 SVGA 解析失败：${err && err.message ? err.message : '未知错误'}`
+                        : '加载失败（CORS 或链接无效）');
                 });
         }
 
@@ -732,11 +889,12 @@
         function mountVideoCard(card, url) {
             const video = card.querySelector('video');
             const sizeEl = card.querySelector('.file-size');
+            const baseSize = sizeEl ? sizeEl.getAttribute('data-base-size') : null;
 
             video.addEventListener('loadedmetadata', () => {
-                if (sizeEl) {
-                    sizeEl.textContent = `${formatDuration(video.duration)} · ${video.videoWidth}×${video.videoHeight}`;
-                }
+                if (!sizeEl) return;
+                const meta = `${formatDuration(video.duration)} · ${video.videoWidth}×${video.videoHeight}`;
+                sizeEl.textContent = baseSize ? `${baseSize} · ${meta}` : meta;
             });
 
             video.addEventListener('error', () => {
@@ -750,29 +908,35 @@
         }
 
         // ---------- 渲染画廊 ----------
-        async function renderGallery(urls) {
+        async function renderGallery(items) {
             // 清理旧的播放器与视频
             playerInstances.forEach(p => p.destroy && p.destroy());
             playerInstances = [];
             pauseAllVideos(document);
 
+            currentItems = items;
+
             // 更新计数
-            const mp4Total = urls.filter(u => getMediaType(u) === 'mp4').length;
-            countDisplay.textContent = urls.length;
-            svgaCountDisplay.textContent = urls.length - mp4Total;
+            const mp4Total = items.filter(i => i.type === 'mp4').length;
+            countDisplay.textContent = items.length;
+            svgaCountDisplay.textContent = items.length - mp4Total;
             mp4CountDisplay.textContent = mp4Total;
 
-            if (urls.length === 0) {
+            if (items.length === 0) {
                 gallery.innerHTML = `
                     <div class="empty-state">
                         <span class="icon">🔍</span>
                         未找到任何 <strong>.svga</strong> 或 <strong>.mp4</strong> 链接，请检查输入内容
+                        <span class="empty-tip">也可以把本地的 .svga / .mp4 文件直接拖到这里预览</span>
                     </div>
                 `;
+                revokeUnusedBlobUrls(items);
                 return;
             }
 
-            gallery.innerHTML = urls.map(buildCardHtml).join('');
+            gallery.innerHTML = items.map(buildCardHtml).join('');
+            // DOM 已替换，释放不再使用的本地文件 URL
+            revokeUnusedBlobUrls(items);
 
             const cards = gallery.querySelectorAll('.gallery-item');
             const loadPromises = [];
@@ -787,25 +951,105 @@
                     loadPromises.push(mountSvgaCard(card, url));
                 }
 
-                // 点击卡片打开模态框（视频区域内的点击交给原生控件处理）
-                card.addEventListener('click', (e) => {
-                    if (e.target.closest('.copy-badge')) return;
-                    if (e.target.closest('video')) return;
-                    openModal(url, type);
-                });
-
-                // 复制按钮单独处理
-                const copyBadge = card.querySelector('.copy-badge');
-                if (copyBadge) {
-                    copyBadge.addEventListener('click', (e) => {
-                        e.stopPropagation();
-                        copyToClipboard(url);
-                    });
-                }
+                bindCardDrop(card);
             });
 
             // 等待所有加载完成（可选）
             await Promise.allSettled(loadPromises);
+        }
+
+        // ---------- 本地文件：下载 / 选择 / 拖入 ----------
+
+        // 让单张卡片可以接收拖入的文件
+        function bindCardDrop(card) {
+            card.addEventListener('dragover', (e) => {
+                if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+                e.preventDefault();
+                card.classList.add('drag-over');
+            });
+            card.addEventListener('dragleave', () => card.classList.remove('drag-over'));
+            card.addEventListener('drop', (e) => {
+                card.classList.remove('drag-over');
+                if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+                e.preventDefault();
+                e.stopPropagation();
+                addLocalFiles(e.dataTransfer.files, card);
+            });
+        }
+
+        // 本地文件选择器（targetCard 不为空时用于回填该卡片）
+        function openLocalFilePicker(targetCard) {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = '.svga,.mp4,video/mp4';
+            input.multiple = true;
+            input.addEventListener('change', () => {
+                if (input.files && input.files.length) addLocalFiles(input.files, targetCard || null);
+            });
+            input.click();
+        }
+
+        // 触发浏览器下载（跨域时 download 属性会被忽略，但服务端返回 octet-stream 仍会下载）
+        function downloadRemote(url) {
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = getRawFileName(url) || 'download';
+            a.target = '_blank';
+            a.rel = 'noopener';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            showToast('⬇ 已开始下载，完成后把文件拖到这张卡片上即可本地预览');
+        }
+
+        // 把本地文件加入画廊：优先回填指定的 / 同名的卡片
+        function addLocalFiles(fileList, targetCard) {
+            const files = [...fileList].filter(f => /\.(svga|mp4)$/i.test(f.name));
+            if (files.length === 0) {
+                showToast('❌ 仅支持 .svga / .mp4 文件');
+                return;
+            }
+
+            const items = currentItems.slice();
+            const targetUrl = targetCard ? targetCard.dataset.url : null;
+
+            files.forEach((file, index) => {
+                const type = /\.mp4$/i.test(file.name) ? 'mp4' : 'svga';
+                const blobUrl = URL.createObjectURL(file);
+                blobUrls.add(blobUrl);
+                localFileMap.set(blobUrl, file);
+
+                const item = {
+                    url: blobUrl,
+                    type,
+                    name: file.name.length > 40 ? file.name.substring(0, 36) + '…' : file.name,
+                    rawName: file.name,
+                    local: true,
+                    sizeText: formatBytes(file.size)
+                };
+
+                // 匹配顺序：指定的卡片 → 同名的远端卡片 → 同名的本地卡片
+                let idx = -1;
+                if (targetUrl && index === 0) {
+                    idx = items.findIndex(i => i.url === targetUrl);
+                }
+                if (idx === -1) {
+                    idx = items.findIndex(i => !i.local && i.rawName === file.name);
+                }
+                if (idx === -1) {
+                    idx = items.findIndex(i => i.local && i.rawName === file.name);
+                }
+
+                if (idx >= 0) {
+                    // 被替换掉的本地 URL 由 renderGallery 统一释放
+                    items[idx] = item;
+                } else {
+                    items.unshift(item);
+                }
+            });
+
+            renderGallery(items);
+            showToast(`✅ 已载入 ${files.length} 个本地文件`);
         }
 
         // ---------- 模态框 ----------
@@ -844,9 +1088,10 @@
             // SVGA：在 canvas 上播放
             modalCanvas.classList.remove('hide');
             try {
-                modalPlayer = await playSvgaOnCanvas(modalCanvas, url);
+                modalPlayer = await playSvgaOnCanvas(modalCanvas, localFileMap.get(url) || url);
             } catch (err) {
                 console.warn('模态框播放失败:', err);
+                showToast('❌ SVGA 播放失败：' + (err && err.message ? err.message : '未知错误'));
             }
         }
 
@@ -890,14 +1135,58 @@
         // 提取按钮
         extractBtn.addEventListener('click', () => {
             const text = textInput.value;
-            const urls = extractMediaUrls(text);
-            renderGallery(urls);
+            renderGallery(urlsToItems(extractMediaUrls(text)));
         });
 
         // 清空按钮
         clearBtn.addEventListener('click', () => {
             textInput.value = '';
             renderGallery([]);
+        });
+
+        // 本地文件按钮
+        localBtn.addEventListener('click', () => openLocalFilePicker(null));
+
+        // 画廊事件委派：放大 / 复制 / 下载 / 本地预览
+        gallery.addEventListener('click', (e) => {
+            const card = e.target.closest('.gallery-item');
+            if (!card) return;
+
+            const url = card.dataset.url;
+            const type = card.dataset.type;
+            const badge = e.target.closest('.badge');
+
+            if (badge) {
+                const act = badge.dataset.act;
+                if (act === 'copy') copyToClipboard(url);
+                else if (act === 'download') downloadRemote(url);
+                else if (act === 'local') openLocalFilePicker(card);
+                else if (act === 'zoom') openModal(url, type);
+                return;
+            }
+
+            // 视频区域内的点击交给原生控件（播放 / 拖动进度）
+            if (e.target.closest('video')) return;
+            openModal(url, type);
+        });
+
+        // 页面级拖拽：把本地文件拖到页面任意位置
+        window.addEventListener('dragenter', (e) => {
+            if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+            dropOverlay.classList.add('active');
+        });
+        window.addEventListener('dragover', (e) => {
+            if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+            e.preventDefault();
+        });
+        window.addEventListener('dragleave', (e) => {
+            if (e.relatedTarget === null) dropOverlay.classList.remove('active');
+        });
+        window.addEventListener('drop', (e) => {
+            dropOverlay.classList.remove('active');
+            if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+            e.preventDefault();
+            addLocalFiles(e.dataTransfer.files, null);
         });
 
         // 模态框关闭
@@ -919,8 +1208,7 @@
         // 页面加载时自动提取示例
         window.addEventListener('load', () => {
             const text = textInput.value;
-            const urls = extractMediaUrls(text);
-            renderGallery(urls);
+            renderGallery(urlsToItems(extractMediaUrls(text)));
         });
     })();
 </script>
