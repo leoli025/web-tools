@@ -325,6 +325,87 @@
             padding: 12px;
         }
 
+        /* ===== 本地图片 ===== */
+        .image-card.drag-over {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+        }
+
+        .image-card.drag-over .thumb::after {
+            content: '松开以载入本地图片';
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(59, 130, 246, 0.16);
+            color: #1d4ed8;
+            font-size: 13px;
+            font-weight: 600;
+            z-index: 2;
+        }
+
+        .image-card .info .meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 2px;
+        }
+
+        .image-card .info .local-flag {
+            font-size: 11px;
+            font-weight: 600;
+            color: #047857;
+            background: #d1fae5;
+            padding: 1px 10px;
+            border-radius: 20px;
+            white-space: nowrap;
+        }
+
+        /* ===== 拖拽覆盖层 ===== */
+        .drop-overlay {
+            position: fixed;
+            inset: 0;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(59, 130, 246, 0.12);
+            border: 3px dashed #3b82f6;
+            color: #1d4ed8;
+            font-size: 18px;
+            font-weight: 600;
+            z-index: 1500;
+            pointer-events: none;
+        }
+
+        .drop-overlay.active {
+            display: flex;
+        }
+
+        /* ===== Toast ===== */
+        .toast {
+            position: fixed;
+            left: 50%;
+            bottom: 32px;
+            transform: translateX(-50%) translateY(80px);
+            background: #1e293b;
+            color: #fff;
+            padding: 11px 26px;
+            border-radius: 40px;
+            font-size: 14px;
+            opacity: 0;
+            transition: all 0.3s ease;
+            z-index: 2000;
+            pointer-events: none;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
         .image-card .info {
             padding: 12px 14px 14px;
             flex: 1;
@@ -628,7 +709,7 @@
     <!-- 头部 -->
     <header class="header">
         <h1>🖼️ <span>图片链接提取器</span></h1>
-        <p>从文本中自动提取所有 https 图片链接，支持预览 & 画廊浏览</p>
+        <p>从文本中自动提取所有 https 图片链接，支持预览 & 画廊浏览；也可直接拖入本地图片查看</p>
     </header>
 
     <!-- 输入区域 -->
@@ -643,11 +724,14 @@
                 <button class="btn btn-primary" id="extractBtn">
                     🔍 提取图片链接
                 </button>
-                <button class="btn btn-secondary" id="clearBtn">
-                    🗑️ 清空
+                <button class="btn btn-secondary" id="localBtn">
+                    📂 本地图片
                 </button>
                 <button class="btn btn-secondary" id="sampleBtn">
                     📄 示例文本
+                </button>
+                <button class="btn btn-secondary" id="clearBtn">
+                    🗑️ 清空
                 </button>
             </div>
             <span class="stats" id="stats">共 <strong id="countDisplay">0</strong> 张图片</span>
@@ -666,7 +750,7 @@
         <!-- 空状态 -->
         <div class="empty-state" id="emptyState">
             <div class="icon">🖼️</div>
-            <p>还没有提取到图片链接<br />在上方输入文本后点击 「提取图片链接」</p>
+            <p>还没有提取到图片链接<br />在上方输入文本后点击 「提取图片链接」<br />也可以点「📂 本地图片」选择文件，或直接把本地图片拖进页面</p>
         </div>
 
         <!-- 图片网格 -->
@@ -689,6 +773,10 @@
     </div>
 </div>
 
+<!-- ===== 拖拽提示 & Toast ===== -->
+<div class="drop-overlay" id="dropOverlay"><span>松开以载入本地图片</span></div>
+<div class="toast" id="toast"></div>
+
 <script>
     (function() {
         'use strict';
@@ -703,6 +791,9 @@
         const countDisplay = document.getElementById('countDisplay');
         const resultCount = document.getElementById('resultCount');
         const stats = document.getElementById('stats');
+        const localBtn = document.getElementById('localBtn');
+        const dropOverlay = document.getElementById('dropOverlay');
+        const toastEl = document.getElementById('toast');
 
         // 灯箱
         const lightbox = document.getElementById('lightbox');
@@ -714,7 +805,7 @@
         const lbCopy = document.getElementById('lbCopy');
 
         // ===== 状态 =====
-        let currentImages = []; // 存放 { url, index }
+        let currentImages = []; // 存放 { url, local, name, rawName, sizeText }
         let currentIndex = 0;
 
         // ===== 工具：提取图片链接 =====
@@ -739,19 +830,74 @@
             return unique;
         }
 
+        // ===== 本地图片：工具函数 =====
+        const blobUrls = new Set(); // 已创建的本地图片 URL，便于释放
+        const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|bmp|tiff?|ico|avif|heic|heif|svg)$/i;
+
+        function formatBytes(bytes) {
+            if (!bytes && bytes !== 0) return '';
+            if (bytes < 1024) return `${bytes} B`;
+            if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+            return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+        }
+
+        function showToast(msg) {
+            toastEl.textContent = msg;
+            toastEl.classList.add('show');
+            clearTimeout(toastEl._timer);
+            toastEl._timer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+        }
+
+        // 从链接中取文件名（不截断，用于和本地文件比对）
+        function getRawFileName(url) {
+            try {
+                const clean = url.split(/[?#]/)[0];
+                let name = clean.split('/').pop() || '';
+                try {
+                    name = decodeURIComponent(name);
+                } catch { /* 非法编码，保持原样 */ }
+                return name;
+            } catch {
+                return '';
+            }
+        }
+
+        // 链接列表 → 画廊条目
+        function urlsToItems(urls) {
+            return urls.map(url => ({
+                url,
+                local: false,
+                name: getRawFileName(url) || url,
+                rawName: getRawFileName(url)
+            }));
+        }
+
+        // 释放不再使用的本地图片 URL
+        function revokeUnusedBlobUrls(items) {
+            const keep = new Set(items.filter(i => i.local).map(i => i.url));
+            blobUrls.forEach(u => {
+                if (!keep.has(u)) {
+                    URL.revokeObjectURL(u);
+                    blobUrls.delete(u);
+                }
+            });
+        }
+
         // ===== 渲染图片网格 =====
-        function renderImages(urls) {
-            currentImages = urls.map((url, idx) => ({ url, index: idx }));
+        function renderImages(items) {
+            currentImages = items;
 
             // 更新计数
-            const total = urls.length;
+            const total = items.length;
             countDisplay.textContent = total;
             resultCount.textContent = total;
             stats.style.display = 'inline-block';
 
             if (total === 0) {
+                imageGrid.innerHTML = '';
                 imageGrid.style.display = 'none';
                 emptyState.style.display = 'block';
+                revokeUnusedBlobUrls(items);
                 return;
             }
 
@@ -759,10 +905,12 @@
             imageGrid.style.display = 'grid';
             imageGrid.innerHTML = '';
 
-            urls.forEach((url, idx) => {
+            items.forEach((item, idx) => {
+                const url = item.url;
                 const card = document.createElement('div');
                 card.className = 'image-card';
                 card.setAttribute('data-index', idx);
+                card.dataset.url = url;
 
                 // 缩略图容器
                 const thumb = document.createElement('div');
@@ -774,7 +922,7 @@
                 thumb.appendChild(loader);
 
                 const img = document.createElement('img');
-                img.alt = `图片 ${idx + 1}`;
+                img.alt = item.local ? item.name : `图片 ${idx + 1}`;
                 img.className = 'loading';
                 img.loading = 'lazy';
                 img.dataset.src = url;
@@ -799,10 +947,13 @@
                 });
 
                 // 点击卡片打开灯箱
-                card.addEventListener('click', function(e) {
-                    const idx = parseInt(this.getAttribute('data-index'), 10);
-                    openLightbox(idx);
+                card.addEventListener('click', function() {
+                    const i = parseInt(this.getAttribute('data-index'), 10);
+                    openLightbox(i);
                 });
+
+                // 卡片级拖拽：把本地图片直接放进来
+                bindCardDrop(card);
 
                 thumb.appendChild(img);
                 card.appendChild(thumb);
@@ -811,21 +962,40 @@
                 const info = document.createElement('div');
                 info.className = 'info';
 
-                const urlSpan = document.createElement('div');
-                urlSpan.className = 'url';
-                const displayUrl = url.length > 60 ? url.slice(0, 55) + '…' : url;
-                const link = document.createElement('a');
-                link.href = url;
-                link.target = '_blank';
-                link.title = url;
-                link.textContent = displayUrl;
-                urlSpan.appendChild(link);
+                const meta = document.createElement('div');
+                meta.className = 'meta';
 
-                const badge = document.createElement('div');
+                const badge = document.createElement('span');
                 badge.className = 'index-badge';
                 badge.textContent = `#${idx + 1}`;
+                meta.appendChild(badge);
 
-                info.appendChild(badge);
+                if (item.local) {
+                    const flag = document.createElement('span');
+                    flag.className = 'local-flag';
+                    flag.textContent = item.sizeText ? `💾 本地 · ${item.sizeText}` : '💾 本地';
+                    meta.appendChild(flag);
+                }
+
+                const urlSpan = document.createElement('div');
+                urlSpan.className = 'url';
+
+                if (item.local) {
+                    // 本地图片没有可跳转的链接，直接展示文件名
+                    const displayName = item.name.length > 60 ? item.name.slice(0, 55) + '…' : item.name;
+                    urlSpan.textContent = displayName;
+                    urlSpan.title = item.name;
+                } else {
+                    const displayUrl = url.length > 60 ? url.slice(0, 55) + '…' : url;
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.target = '_blank';
+                    link.title = url;
+                    link.textContent = displayUrl;
+                    urlSpan.appendChild(link);
+                }
+
+                info.appendChild(meta);
                 info.appendChild(urlSpan);
                 card.appendChild(info);
 
@@ -834,6 +1004,78 @@
                 // 开始加载图片 (设置 src 触发加载)
                 img.src = url;
             });
+
+            revokeUnusedBlobUrls(items);
+        }
+
+        // ===== 本地图片：选择 / 拖入 =====
+        function openLocalFilePicker(targetCard) {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/*,.svg,.avif,.heic,.heif';
+            input.multiple = true;
+            input.addEventListener('change', function() {
+                if (input.files && input.files.length) addLocalImages(input.files, targetCard || null);
+            });
+            input.click();
+        }
+
+        // 让单张卡片可以接收拖入的图片
+        function bindCardDrop(card) {
+            card.addEventListener('dragover', function(e) {
+                if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+                e.preventDefault();
+                card.classList.add('drag-over');
+            });
+            card.addEventListener('dragleave', function() {
+                card.classList.remove('drag-over');
+            });
+            card.addEventListener('drop', function(e) {
+                card.classList.remove('drag-over');
+                if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+                e.preventDefault();
+                e.stopPropagation();
+                addLocalImages(e.dataTransfer.files, card);
+            });
+        }
+
+        // 把本地图片加入画廊：优先回填指定的 / 同名的卡片
+        function addLocalImages(fileList, targetCard) {
+            const files = Array.from(fileList).filter(
+                f => (f.type && f.type.indexOf('image/') === 0) || IMAGE_EXT_RE.test(f.name)
+            );
+            if (!files.length) {
+                showToast('❌ 仅支持本地图片文件');
+                return;
+            }
+
+            const items = currentImages.slice();
+            const targetUrl = targetCard ? targetCard.dataset.url : null;
+
+            files.forEach(function(file, index) {
+                const blobUrl = URL.createObjectURL(file);
+                blobUrls.add(blobUrl);
+
+                const item = {
+                    url: blobUrl,
+                    local: true,
+                    name: file.name,
+                    rawName: file.name,
+                    sizeText: formatBytes(file.size)
+                };
+
+                // 匹配顺序：指定的卡片 → 同名的远端图片 → 同名的本地图片
+                let idx = -1;
+                if (targetUrl && index === 0) idx = items.findIndex(i => i.url === targetUrl);
+                if (idx === -1) idx = items.findIndex(i => !i.local && i.rawName === file.name);
+                if (idx === -1) idx = items.findIndex(i => i.local && i.rawName === file.name);
+
+                if (idx >= 0) items[idx] = item;
+                else items.push(item);
+            });
+
+            renderImages(items);
+            showToast(`✅ 已载入 ${files.length} 张本地图片`);
         }
 
         // ===== 灯箱逻辑 =====
@@ -859,8 +1101,11 @@
             const item = currentImages[currentIndex];
             if (!item) return;
             lbImage.src = item.url;
-            lbImage.alt = `图片 ${currentIndex + 1}`;
+            lbImage.alt = item.local ? item.name : `图片 ${currentIndex + 1}`;
             lbCounter.textContent = `${currentIndex + 1} / ${currentImages.length}`;
+
+            // 本地图片没有远端链接可复制，直接隐藏复制按钮
+            lbCopy.style.display = item.local ? 'none' : 'inline-flex';
 
             // 禁用 / 启用导航按钮
             lbPrev.classList.toggle('disabled', currentIndex === 0);
@@ -890,6 +1135,10 @@
         async function copyCurrentLink() {
             const item = currentImages[currentIndex];
             if (!item) return;
+            if (item.local) {
+                showToast('本地图片没有可复制的链接');
+                return;
+            }
             const url = item.url;
             try {
                 await navigator.clipboard.writeText(url);
@@ -945,7 +1194,7 @@
         function performExtract() {
             const text = textInput.value;
             const urls = extractImageUrls(text);
-            renderImages(urls);
+            renderImages(urlsToItems(urls));
             document.getElementById('resultSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
 
@@ -972,6 +1221,30 @@
             extractBtn.addEventListener('click', performExtract);
             clearBtn.addEventListener('click', clearAll);
             sampleBtn.addEventListener('click', loadSample);
+
+            // 本地图片：选择文件
+            localBtn.addEventListener('click', function() {
+                openLocalFilePicker(null);
+            });
+
+            // 本地图片：拖到页面任意位置
+            window.addEventListener('dragenter', function(e) {
+                if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+                dropOverlay.classList.add('active');
+            });
+            window.addEventListener('dragover', function(e) {
+                if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+                e.preventDefault();
+            });
+            window.addEventListener('dragleave', function(e) {
+                if (e.relatedTarget === null) dropOverlay.classList.remove('active');
+            });
+            window.addEventListener('drop', function(e) {
+                dropOverlay.classList.remove('active');
+                if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+                e.preventDefault();
+                addLocalImages(e.dataTransfer.files, null);
+            });
 
             // 灯箱事件
             lbClose.addEventListener('click', closeLightbox);
